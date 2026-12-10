@@ -255,16 +255,6 @@ pub(super) unsafe fn p1600_avx2<const ROUNDS: usize>(state: &mut [State1600; 4])
     times4::<ROUNDS>(state);
 }
 
-/// Keccak-p1600 on four states with AVX-512VL, which adds rotations and three-input logic.
-///
-/// # Safety
-/// The CPU must support AVX2, AVX-512F and AVX-512VL.
-#[cfg(feature = "parallel")]
-#[target_feature(enable = "avx2,avx512f,avx512vl")]
-pub(super) unsafe fn p1600_avx512<const ROUNDS: usize>(state: &mut [State1600; 4]) {
-    times4::<ROUNDS>(state);
-}
-
 #[cfg(feature = "parallel")]
 #[inline(always)]
 fn times4_lanes<const ROUNDS: usize>(s: &mut [[u64; 4]; PLEN]) {
@@ -285,16 +275,6 @@ fn times4_lanes<const ROUNDS: usize>(s: &mut [[u64; 4]; PLEN]) {
 #[cfg(feature = "parallel")]
 #[target_feature(enable = "avx2")]
 pub(super) unsafe fn p1600_avx2_lanes<const ROUNDS: usize>(s: &mut [[u64; 4]; PLEN]) {
-    times4_lanes::<ROUNDS>(s);
-}
-
-/// Keccak-p1600 on four lane-sliced states with AVX-512VL.
-///
-/// # Safety
-/// The CPU must support AVX2, AVX-512F and AVX-512VL.
-#[cfg(feature = "parallel")]
-#[target_feature(enable = "avx2,avx512f,avx512vl")]
-pub(super) unsafe fn p1600_avx512_lanes<const ROUNDS: usize>(s: &mut [[u64; 4]; PLEN]) {
     times4_lanes::<ROUNDS>(s);
 }
 
@@ -335,17 +315,6 @@ mod tests {
     }
 
     #[cfg(feature = "parallel")]
-    #[test]
-    fn avx512_matches_the_portable_code() {
-        if crate::x86_avx512::get() {
-            check::<24>(p1600_avx512::<24>);
-            check::<12>(p1600_avx512::<12>);
-            check::<1>(p1600_avx512::<1>);
-            check::<0>(p1600_avx512::<0>);
-        }
-    }
-
-    #[cfg(feature = "parallel")]
     fn check_lanes<const ROUNDS: usize>(permute: unsafe fn(&mut [[u64; 4]; PLEN])) {
         let mut states = states();
         let mut lanes: [[u64; 4]; PLEN] =
@@ -369,11 +338,6 @@ mod tests {
             check_lanes::<24>(p1600_avx2_lanes::<24>);
             check_lanes::<12>(p1600_avx2_lanes::<12>);
             check_lanes::<0>(p1600_avx2_lanes::<0>);
-        }
-        if crate::x86_avx512::get() {
-            check_lanes::<24>(p1600_avx512_lanes::<24>);
-            check_lanes::<12>(p1600_avx512_lanes::<12>);
-            check_lanes::<0>(p1600_avx512_lanes::<0>);
         }
     }
 
