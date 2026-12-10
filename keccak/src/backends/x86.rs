@@ -7,7 +7,7 @@ use crate::types::{Fn1600, State1600};
 #[cfg(feature = "parallel")]
 use hybrid_array::{
     Array,
-    typenum::{U4, U9},
+    typenum::{U4, U9, U16},
 };
 
 mod times4;
@@ -29,6 +29,8 @@ pub(crate) struct Avx2Backend;
 impl super::Backend for Avx2Backend {
     #[cfg(feature = "parallel")]
     type ParSize1600 = U4;
+    #[cfg(feature = "parallel")]
+    type ParLaneSize1600 = U4;
 
     #[inline]
     fn get_p1600<const ROUNDS: usize>() -> Fn1600 {
@@ -62,6 +64,9 @@ pub(crate) struct Avx512Backend;
 impl super::Backend for Avx512Backend {
     #[cfg(feature = "parallel")]
     type ParSize1600 = U9;
+    // Padded so that the eight vectorised words of every lane are 64 bytes apart.
+    #[cfg(feature = "parallel")]
+    type ParLaneSize1600 = U16;
 
     #[inline]
     fn get_p1600<const ROUNDS: usize>() -> Fn1600 {
@@ -80,10 +85,10 @@ impl super::Backend for Avx512Backend {
     #[inline]
     fn get_par_f1600_lanes() -> crate::types::ParLanesFn1600<Self> {
         // SAFETY: the backend is used only after required target feature checks, and
-        // Array<u64, U9> has the layout of [u64; 9]
+        // Array<u64, U16> has the layout of [u64; 16]
         |lanes| unsafe {
             times8::p1600_avx512_lanes::<{ crate::consts::F1600_ROUNDS }>(
-                &mut *core::ptr::from_mut(lanes).cast::<[[u64; 9]; 25]>(),
+                &mut *core::ptr::from_mut(lanes).cast::<[[u64; 16]; 25]>(),
             );
         }
     }

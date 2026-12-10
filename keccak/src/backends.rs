@@ -32,6 +32,10 @@ pub trait Backend {
     #[cfg(feature = "parallel")]
     type ParSize1600: ArraySize;
 
+    /// Words in each lane of [`ParLanes1600`]: at least [`Backend::ParSize1600`].
+    #[cfg(feature = "parallel")]
+    type ParLaneSize1600: ArraySize;
+
     /// Get scalar `p1600` function with the specified number of rounds.
     ///
     /// # Panics

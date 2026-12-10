@@ -30,7 +30,10 @@ mod parallel {
     /// A Keccak function which permutates [`ParState1600`].
     pub type ParFn1600<B> = fn(&mut ParState1600<B>);
     /// Word i of every parallel state, for each of the 25 words (lane-sliced layout).
-    pub type ParLanes1600<B> = [Array<u64, <B as Backend>::ParSize1600>; 25];
+    ///
+    /// Only the first [`Backend::ParSize1600`] words of a lane belong to states; a backend may
+    /// pad the lanes beyond that.
+    pub type ParLanes1600<B> = [Array<u64, <B as Backend>::ParLaneSize1600>; 25];
     /// A Keccak function which permutates lane-sliced states.
     pub type ParLanesFn1600<B> = fn(&mut ParLanes1600<B>);
 }

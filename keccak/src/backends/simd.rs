@@ -36,10 +36,16 @@ pub(crate) struct Backend;
 impl super::Backend for Backend {
     #[cfg(all(feature = "parallel", keccak_backend = "simd128"))]
     type ParSize1600 = typenum::U2;
+    #[cfg(all(feature = "parallel", keccak_backend = "simd128"))]
+    type ParLaneSize1600 = typenum::U2;
     #[cfg(all(feature = "parallel", keccak_backend = "simd256"))]
     type ParSize1600 = typenum::U4;
+    #[cfg(all(feature = "parallel", keccak_backend = "simd256"))]
+    type ParLaneSize1600 = typenum::U4;
     #[cfg(all(feature = "parallel", keccak_backend = "simd512"))]
     type ParSize1600 = typenum::U8;
+    #[cfg(all(feature = "parallel", keccak_backend = "simd512"))]
+    type ParLaneSize1600 = typenum::U8;
 
     #[inline]
     fn get_p1600<const ROUNDS: usize>() -> Fn1600 {
