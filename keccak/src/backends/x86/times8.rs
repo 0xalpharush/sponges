@@ -185,15 +185,82 @@ fn transpose(r: [__m512i; 8]) -> [__m512i; 8] {
     }
 }
 
-/// The rounds on eight states in `lanes` and a ninth in `ninth`, one round of each in turn so
-/// that out-of-order execution overlaps them.
+/// The same lane of nine states: eight in a vector and the ninth in a general-purpose register.
+///
+/// Every operation of a round is applied to both parts in turn, which interleaves the scalar
+/// instructions with the vector ones finely enough for out-of-order execution to overlap them.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Nine(Lanes, u64);
+
+impl BitXor for Nine {
+    type Output = Self;
+
+    #[inline(always)]
+    fn bitxor(self, rhs: Self) -> Self {
+        Self(self.0 ^ rhs.0, self.1 ^ rhs.1)
+    }
+}
+
+impl BitXorAssign for Nine {
+    #[inline(always)]
+    fn bitxor_assign(&mut self, rhs: Self) {
+        *self = *self ^ rhs;
+    }
+}
+
+impl BitAnd for Nine {
+    type Output = Self;
+
+    #[inline(always)]
+    fn bitand(self, rhs: Self) -> Self {
+        Self(self.0 & rhs.0, self.1 & rhs.1)
+    }
+}
+
+impl BitAndAssign for Nine {
+    #[inline(always)]
+    fn bitand_assign(&mut self, rhs: Self) {
+        *self = *self & rhs;
+    }
+}
+
+impl Not for Nine {
+    type Output = Self;
+
+    #[inline(always)]
+    fn not(self) -> Self {
+        Self(!self.0, !self.1)
+    }
+}
+
+impl LaneSize for Nine {
+    const RC: &[Self] = &{
+        let mut res = [Self(Lanes(splat(0)), 0); F1600_ROUNDS];
+        let mut i = 0;
+        while i < res.len() {
+            res[i] = Self(Lanes(splat(RC[i])), RC[i]);
+            i += 1;
+        }
+        res
+    };
+
+    #[inline(always)]
+    fn rotate_left(self, n: u32) -> Self {
+        Self(self.0.rotate_left(n), self.1.rotate_left(n))
+    }
+}
+
+/// The rounds on eight states in `lanes` and a ninth in `ninth`.
 #[inline(always)]
 fn permute<const ROUNDS: usize>(lanes: &mut [Lanes; PLEN], ninth: &mut State1600) {
     const { assert!(ROUNDS <= F1600_ROUNDS) };
 
-    for i in F1600_ROUNDS - ROUNDS..F1600_ROUNDS {
-        *lanes = round(lanes, Lanes::RC[i]);
-        *ninth = round(ninth, RC[i]);
+    let mut nine: [Nine; PLEN] = core::array::from_fn(|i| Nine(lanes[i], ninth[i]));
+    for rc in &Nine::RC[F1600_ROUNDS - ROUNDS..] {
+        nine = round(&nine, *rc);
+    }
+    for i in 0..PLEN {
+        (lanes[i], ninth[i]) = (nine[i].0, nine[i].1);
     }
 }
 
