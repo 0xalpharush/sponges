@@ -33,6 +33,12 @@ mod parallel {
     pub type ParLanes1600<B> = [Array<u64, <B as Backend>::ParSize1600>; 25];
     /// A Keccak function which permutates lane-sliced states.
     pub type ParLanesFn1600<B> = fn(&mut ParLanes1600<B>);
+    /// A Keccak function which permutates lane-sliced states given by their first `RATE` words
+    /// and writes the first `OUT` words of the results.
+    pub type ParFirstBlockFn1600<B, const RATE: usize, const OUT: usize> = fn(
+        &[Array<u64, <B as Backend>::ParSize1600>; RATE],
+        &mut [Array<u64, <B as Backend>::ParSize1600>; OUT],
+    );
 }
 
 #[cfg(feature = "parallel")]
