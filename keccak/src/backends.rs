@@ -63,4 +63,26 @@ pub trait Backend {
     fn get_par_f1600() -> ParFn1600<Self> {
         Self::get_par_p1600::<F1600_ROUNDS>()
     }
+
+    /// Get parallel f1600 function over lane-sliced states, which needs no transposition.
+    #[cfg(feature = "parallel")]
+    #[inline]
+    #[must_use]
+    fn get_par_f1600_lanes() -> ParLanesFn1600<Self> {
+        |lanes| {
+            let f = Self::get_par_f1600();
+            let mut s = ParState1600::<Self>::default();
+            for (k, st) in s.iter_mut().enumerate() {
+                for i in 0..25 {
+                    st[i] = lanes[i][k];
+                }
+            }
+            f(&mut s);
+            for (k, st) in s.iter().enumerate() {
+                for i in 0..25 {
+                    lanes[i][k] = st[i];
+                }
+            }
+        }
+    }
 }
