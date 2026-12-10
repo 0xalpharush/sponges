@@ -180,7 +180,11 @@ fn transpose(rows: [__m256i; 4]) -> [__m256i; 4] {
 fn permute<const ROUNDS: usize>(mut lanes: [Lanes; PLEN]) -> [Lanes; PLEN] {
     const { assert!(ROUNDS <= F1600_ROUNDS) };
 
-    for rc in &Lanes::RC[F1600_ROUNDS - ROUNDS..] {
+    let (pairs, rest) = Lanes::RC[F1600_ROUNDS - ROUNDS..].as_chunks::<2>();
+    for [a, b] in pairs {
+        lanes = round(&round(&lanes, *a), *b);
+    }
+    for rc in rest {
         lanes = round(&lanes, *rc);
     }
     lanes
