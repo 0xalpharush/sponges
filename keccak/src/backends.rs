@@ -1,8 +1,10 @@
 //! Keccak backend implementations.
 use crate::consts::F1600_ROUNDS;
+#[cfg(feature = "parallel")]
+use crate::consts::PLEN;
 use crate::types::*;
 #[cfg(feature = "parallel")]
-use hybrid_array::ArraySize;
+use hybrid_array::{Array, ArraySize};
 
 #[cfg(all(target_arch = "aarch64", not(target_abi = "softfloat")))]
 pub(crate) mod aarch64_sha3;
@@ -83,6 +85,29 @@ pub trait Backend {
                     lanes[i][k] = st[i];
                 }
             }
+        }
+    }
+
+    /// Get parallel f1600 function for lane-sliced states whose words from `RATE` on are zero,
+    /// which writes only the first `OUT` words of each permuted state.
+    ///
+    /// This is a sponge absorbing its first block and squeezing less than a block: the input is
+    /// the block with its padding and the output is the start of the digest. Knowing which words
+    /// are zero and which are wanted lets a backend skip part of the first and last rounds.
+    ///
+    /// # Panics
+    /// If `RATE` or `OUT` is bigger than 25.
+    #[cfg(feature = "parallel")]
+    #[inline]
+    #[must_use]
+    fn get_par_f1600_first_block<const RATE: usize, const OUT: usize>()
+    -> ParFirstBlockFn1600<Self, RATE, OUT> {
+        |block, out| {
+            const { assert!(RATE <= PLEN && OUT <= PLEN) };
+            let mut lanes: ParLanes1600<Self> = core::array::from_fn(|_| Array::default());
+            lanes[..RATE].clone_from_slice(block);
+            Self::get_par_f1600_lanes()(&mut lanes);
+            out.clone_from_slice(&lanes[..OUT]);
         }
     }
 }

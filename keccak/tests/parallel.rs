@@ -37,3 +37,49 @@ fn keccak_par_f1600() {
 
     keccak::Keccak::new().with_backend(Closure);
 }
+
+/// Test the first-block function against the scalar one for a rate and an output length.
+fn test_first_block<B: Backend, const RATE: usize, const OUT: usize>() {
+    let f1600 = B::get_f1600();
+    let first_block = B::get_par_f1600_first_block::<RATE, OUT>();
+
+    let mut block: [Array<u64, B::ParSize1600>; RATE] = array::from_fn(|_| Array::default());
+    for (i, lane) in block.iter_mut().enumerate() {
+        for (k, word) in lane.iter_mut().enumerate() {
+            *word = 0x9e37_79b9_7f4a_7c15_u64.wrapping_mul((25 * k + i + 1) as u64);
+        }
+    }
+    let mut out: [Array<u64, B::ParSize1600>; OUT] = array::from_fn(|_| Array::default());
+    first_block(&block, &mut out);
+
+    for k in 0..block[0].len() {
+        let mut state = State1600::default();
+        for (word, lane) in state.iter_mut().zip(&block) {
+            *word = lane[k];
+        }
+        f1600(&mut state);
+        for (word, lane) in state.iter().zip(&out) {
+            assert_eq!(lane[k], *word);
+        }
+    }
+}
+
+#[test]
+fn keccak_par_f1600_first_block() {
+    struct Closure;
+
+    impl BackendClosure for Closure {
+        fn call_once<B: Backend>(self) {
+            test_first_block::<B, 17, 2>();
+            test_first_block::<B, 17, 3>();
+            test_first_block::<B, 17, 4>();
+            test_first_block::<B, 17, 5>();
+            test_first_block::<B, 21, 21>();
+            test_first_block::<B, 1, 1>();
+            test_first_block::<B, 8, 6>();
+            test_first_block::<B, 25, 25>();
+        }
+    }
+
+    keccak::Keccak::new().with_backend(Closure);
+}

@@ -278,6 +278,32 @@ pub(super) unsafe fn p1600_avx2_lanes<const ROUNDS: usize>(s: &mut [[u64; 4]; PL
     times4_lanes::<ROUNDS>(s);
 }
 
+/// Keccak-f1600 on four lane-sliced states whose words from `RATE` on are zero, writing their
+/// first `OUT` words.
+///
+/// # Safety
+/// The CPU must support AVX2.
+#[cfg(feature = "parallel")]
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn first_block_avx2<const RATE: usize, const OUT: usize>(
+    block: &[[u64; 4]; RATE],
+    out: &mut [[u64; 4]; OUT],
+) {
+    const { assert!(RATE <= PLEN && OUT <= PLEN) };
+
+    let mut a = [Lanes::default(); PLEN];
+    for i in 0..RATE {
+        // SAFETY: each lane is 32 bytes
+        a[i] = Lanes(unsafe { _mm256_loadu_si256(block[i].as_ptr().cast()) });
+    }
+    let mut lanes = [Lanes::default(); OUT];
+    first_block!(Lanes, round, a, lanes);
+    for i in 0..OUT {
+        // SAFETY: as for the loads
+        unsafe { _mm256_storeu_si256(out[i].as_mut_ptr().cast(), lanes[i].0) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
