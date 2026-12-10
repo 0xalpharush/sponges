@@ -255,16 +255,6 @@ pub(super) unsafe fn p1600_avx2<const ROUNDS: usize>(state: &mut [State1600; 4])
     times4::<ROUNDS>(state);
 }
 
-/// Keccak-p1600 on four states with AVX-512VL, which adds rotations and three-input logic.
-///
-/// # Safety
-/// The CPU must support AVX2, AVX-512F and AVX-512VL.
-#[cfg(feature = "parallel")]
-#[target_feature(enable = "avx2,avx512f,avx512vl")]
-pub(super) unsafe fn p1600_avx512<const ROUNDS: usize>(state: &mut [State1600; 4]) {
-    times4::<ROUNDS>(state);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,17 +288,6 @@ mod tests {
             check::<12>(p1600_avx2::<12>);
             check::<1>(p1600_avx2::<1>);
             check::<0>(p1600_avx2::<0>);
-        }
-    }
-
-    #[cfg(feature = "parallel")]
-    #[test]
-    fn avx512_matches_the_portable_code() {
-        if crate::x86_avx512::get() {
-            check::<24>(p1600_avx512::<24>);
-            check::<12>(p1600_avx512::<12>);
-            check::<1>(p1600_avx512::<1>);
-            check::<0>(p1600_avx512::<0>);
         }
     }
 
