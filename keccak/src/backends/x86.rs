@@ -5,9 +5,14 @@ use super::soft::keccak_p_inline;
 use crate::types::ParFn1600;
 use crate::types::{Fn1600, State1600};
 #[cfg(feature = "parallel")]
-use hybrid_array::{Array, typenum::U4};
+use hybrid_array::{
+    Array,
+    typenum::{U4, U8},
+};
 
 mod times4;
+#[cfg(feature = "parallel")]
+mod times8;
 
 /// The portable code with the instructions of BMI1 and BMI2.
 ///
@@ -39,12 +44,12 @@ impl super::Backend for Avx2Backend {
     }
 }
 
-/// Backend implemented using AVX-512VL.
+/// Backend implemented using AVX-512F and AVX-512VL.
 pub(crate) struct Avx512Backend;
 
 impl super::Backend for Avx512Backend {
     #[cfg(feature = "parallel")]
-    type ParSize1600 = U4;
+    type ParSize1600 = U8;
 
     #[inline]
     fn get_p1600<const ROUNDS: usize>() -> Fn1600 {
@@ -56,7 +61,7 @@ impl super::Backend for Avx512Backend {
     #[inline]
     fn get_par_p1600<const ROUNDS: usize>() -> ParFn1600<Self> {
         // SAFETY: the backend is used only after required target feature checks
-        |Array(state)| unsafe { times4::p1600_avx512::<ROUNDS>(state) }
+        |Array(state)| unsafe { times8::p1600_avx512::<ROUNDS>(state) }
     }
 }
 
