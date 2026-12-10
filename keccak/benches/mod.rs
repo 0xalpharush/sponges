@@ -29,7 +29,7 @@ mod parallel {
     use keccak::{Backend, BackendClosure, Keccak, State1600};
 
     /// Number of states per iteration, a multiple of every backend's parallelism width.
-    const STATES: usize = 8;
+    const STATES: usize = 72;
 
     struct Bench<'a>(&'a mut test::Bencher);
 

@@ -1,4 +1,6 @@
-//! Keccak-p1600 on eight states at once, with AVX-512F intrinsics.
+//! Keccak-p1600 on nine states at once: eight with AVX-512F intrinsics and a ninth in
+//! general-purpose registers, whose instructions run on execution ports that the vector
+//! instructions leave idle.
 
 use crate::backends::soft::LaneSize;
 use crate::consts::{F1600_ROUNDS, PI, PLEN, RC, RHO};
@@ -113,34 +115,34 @@ const PI_SOURCE: [usize; 24] = {
 /// enabled here, a copy left out of line holds the instructions themselves and no calls to them.
 #[inline]
 #[target_feature(enable = "avx512f")]
-fn rho_pi_lane<const I: usize>(a: &[Lanes; PLEN], d: &[Lanes; 5], b: &mut [Lanes; PLEN]) {
+fn rho_pi_lane<L: LaneSize, const I: usize>(a: &[L; PLEN], d: &[L; 5], b: &mut [L; PLEN]) {
     let src = PI_SOURCE[I];
     b[PI[I]] = (a[src] ^ d[src % 5]).rotate_left(RHO[I]);
 }
 
 /// One round, written without loop-carried state so that it unrolls into straight-line code.
 #[inline(always)]
-fn round(a: &[Lanes; PLEN], rc: Lanes) -> [Lanes; PLEN] {
-    let mut c = [Lanes::default(); 5];
+fn round<L: LaneSize>(a: &[L; PLEN], rc: L) -> [L; PLEN] {
+    let mut c = [L::default(); 5];
     for x in 0..5 {
         c[x] = a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20];
     }
-    let mut d = [Lanes::default(); 5];
+    let mut d = [L::default(); 5];
     for x in 0..5 {
         d[x] = c[(x + 4) % 5] ^ c[(x + 1) % 5].rotate_left(1);
     }
 
-    let mut b = [Lanes::default(); PLEN];
+    let mut b = [L::default(); PLEN];
     b[0] = a[0] ^ d[0];
     macro_rules! rho_pi {
         ($($i:literal)*) => {
             // SAFETY: a `Lanes` value exists only where AVX-512F is available
-            $(unsafe { rho_pi_lane::<$i>(a, &d, &mut b) };)*
+            $(unsafe { rho_pi_lane::<L, $i>(a, &d, &mut b) };)*
         };
     }
     rho_pi!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23);
 
-    let mut out = [Lanes::default(); PLEN];
+    let mut out = [L::default(); PLEN];
     for y in 0..5 {
         for x in 0..5 {
             out[5 * y + x] = b[5 * y + x] ^ (!b[5 * y + (x + 1) % 5] & b[5 * y + (x + 2) % 5]);
@@ -183,14 +185,25 @@ fn transpose(r: [__m512i; 8]) -> [__m512i; 8] {
     }
 }
 
-/// Keccak-p1600 on eight states with AVX-512F.
+/// The rounds on eight states in `lanes` and a ninth in `ninth`, one round of each in turn so
+/// that out-of-order execution overlaps them.
+#[inline(always)]
+fn permute<const ROUNDS: usize>(lanes: &mut [Lanes; PLEN], ninth: &mut State1600) {
+    const { assert!(ROUNDS <= F1600_ROUNDS) };
+
+    for i in F1600_ROUNDS - ROUNDS..F1600_ROUNDS {
+        *lanes = round(lanes, Lanes::RC[i]);
+        *ninth = round(ninth, RC[i]);
+    }
+}
+
+/// Keccak-p1600 on nine states with AVX-512F.
 ///
 /// # Safety
 /// The CPU must support AVX-512F.
 #[target_feature(enable = "avx512f")]
-pub(super) unsafe fn p1600_avx512<const ROUNDS: usize>(state: &mut [State1600; 8]) {
-    const { assert!(ROUNDS <= F1600_ROUNDS) };
-
+pub(super) unsafe fn p1600_avx512<const ROUNDS: usize>(state: &mut [State1600; 9]) {
+    let (state, ninth) = state.split_at_mut(8);
     let mut lanes = [Lanes::default(); PLEN];
     for i in [0, 8, 16] {
         // SAFETY: each state has 25 words, so the words `i..i + 8` are in bounds
@@ -206,9 +219,7 @@ pub(super) unsafe fn p1600_avx512<const ROUNDS: usize>(state: &mut [State1600; 8
     // SAFETY: both types are 64 bytes of plain data
     lanes[24] = Lanes(unsafe { core::mem::transmute::<[u64; 8], __m512i>(last) });
 
-    for rc in &Lanes::RC[F1600_ROUNDS - ROUNDS..] {
-        lanes = round(&lanes, *rc);
-    }
+    permute::<ROUNDS>(&mut lanes, &mut ninth[0]);
 
     for i in [0, 8, 16] {
         let rows = transpose(core::array::from_fn(|j| lanes[i + j].0));
@@ -224,22 +235,23 @@ pub(super) unsafe fn p1600_avx512<const ROUNDS: usize>(state: &mut [State1600; 8
     }
 }
 
-/// Keccak-p1600 on eight lane-sliced states with AVX-512F.
+/// Keccak-p1600 on nine lane-sliced states with AVX-512F.
 ///
 /// # Safety
 /// The CPU must support AVX-512F.
 #[target_feature(enable = "avx512f")]
-pub(super) unsafe fn p1600_avx512_lanes<const ROUNDS: usize>(s: &mut [[u64; 8]; PLEN]) {
-    const { assert!(ROUNDS <= F1600_ROUNDS) };
-    // SAFETY: each lane is 64 bytes
+pub(super) unsafe fn p1600_avx512_lanes<const ROUNDS: usize>(s: &mut [[u64; 9]; PLEN]) {
+    // SAFETY: the first eight words of each lane are 64 bytes
     let mut lanes: [Lanes; PLEN] =
         core::array::from_fn(|i| Lanes(unsafe { _mm512_loadu_si512(s[i].as_ptr().cast()) }));
-    for rc in &Lanes::RC[F1600_ROUNDS - ROUNDS..] {
-        lanes = round(&lanes, *rc);
-    }
+    let mut ninth: State1600 = core::array::from_fn(|i| s[i][8]);
+
+    permute::<ROUNDS>(&mut lanes, &mut ninth);
+
     for i in 0..PLEN {
         // SAFETY: as for the loads
         unsafe { _mm512_storeu_si512(s[i].as_mut_ptr().cast(), lanes[i].0) };
+        s[i][8] = ninth[i];
     }
 }
 
@@ -248,8 +260,8 @@ mod tests {
     use super::*;
     use crate::backends::soft::keccak_p;
 
-    fn check<const ROUNDS: usize>(permute: unsafe fn(&mut [State1600; 8])) {
-        let mut states: [State1600; 8] = core::array::from_fn(|k| {
+    fn check<const ROUNDS: usize>(permute: unsafe fn(&mut [State1600; 9])) {
+        let mut states: [State1600; 9] = core::array::from_fn(|k| {
             core::array::from_fn(|i| {
                 0x9e37_79b9_7f4a_7c15_u64.wrapping_mul((25 * k + i + 1) as u64)
             })
@@ -276,12 +288,12 @@ mod tests {
     #[test]
     fn avx512_lanes_match_the_portable_code() {
         if crate::x86_avx512::get() {
-            let mut states: [State1600; 8] = core::array::from_fn(|k| {
+            let mut states: [State1600; 9] = core::array::from_fn(|k| {
                 core::array::from_fn(|i| {
                     0x9e37_79b9_7f4a_7c15_u64.wrapping_mul((25 * k + i + 1) as u64)
                 })
             });
-            let mut lanes: [[u64; 8]; PLEN] =
+            let mut lanes: [[u64; 9]; PLEN] =
                 core::array::from_fn(|i| core::array::from_fn(|k| states[k][i]));
             for _ in 0..3 {
                 states.iter_mut().for_each(keccak_p::<u64, 24>);
