@@ -29,6 +29,10 @@ mod parallel {
     pub type ParState1600<B> = Array<State1600, <B as Backend>::ParSize1600>;
     /// A Keccak function which permutates [`ParState1600`].
     pub type ParFn1600<B> = fn(&mut ParState1600<B>);
+    /// Word i of every parallel state, for each of the 25 words (lane-sliced layout).
+    pub type ParLanes1600<B> = [Array<u64, <B as Backend>::ParSize1600>; 25];
+    /// A Keccak function which permutates lane-sliced states.
+    pub type ParLanesFn1600<B> = fn(&mut ParLanes1600<B>);
 }
 
 #[cfg(feature = "parallel")]

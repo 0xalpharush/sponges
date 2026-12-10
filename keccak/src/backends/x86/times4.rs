@@ -265,6 +265,39 @@ pub(super) unsafe fn p1600_avx512<const ROUNDS: usize>(state: &mut [State1600; 4
     times4::<ROUNDS>(state);
 }
 
+#[cfg(feature = "parallel")]
+#[inline(always)]
+fn times4_lanes<const ROUNDS: usize>(s: &mut [[u64; 4]; PLEN]) {
+    // SAFETY: each lane is 32 bytes, and the callers enable AVX2
+    let lanes =
+        core::array::from_fn(|i| Lanes(unsafe { _mm256_loadu_si256(s[i].as_ptr().cast()) }));
+    let lanes = permute::<ROUNDS>(lanes);
+    for i in 0..PLEN {
+        // SAFETY: as for the loads
+        unsafe { _mm256_storeu_si256(s[i].as_mut_ptr().cast(), lanes[i].0) };
+    }
+}
+
+/// Keccak-p1600 on four lane-sliced states with AVX2.
+///
+/// # Safety
+/// The CPU must support AVX2.
+#[cfg(feature = "parallel")]
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn p1600_avx2_lanes<const ROUNDS: usize>(s: &mut [[u64; 4]; PLEN]) {
+    times4_lanes::<ROUNDS>(s);
+}
+
+/// Keccak-p1600 on four lane-sliced states with AVX-512VL.
+///
+/// # Safety
+/// The CPU must support AVX2, AVX-512F and AVX-512VL.
+#[cfg(feature = "parallel")]
+#[target_feature(enable = "avx2,avx512f,avx512vl")]
+pub(super) unsafe fn p1600_avx512_lanes<const ROUNDS: usize>(s: &mut [[u64; 4]; PLEN]) {
+    times4_lanes::<ROUNDS>(s);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,6 +342,38 @@ mod tests {
             check::<12>(p1600_avx512::<12>);
             check::<1>(p1600_avx512::<1>);
             check::<0>(p1600_avx512::<0>);
+        }
+    }
+
+    #[cfg(feature = "parallel")]
+    fn check_lanes<const ROUNDS: usize>(permute: unsafe fn(&mut [[u64; 4]; PLEN])) {
+        let mut states = states();
+        let mut lanes: [[u64; 4]; PLEN] =
+            core::array::from_fn(|i| core::array::from_fn(|k| states[k][i]));
+        for _ in 0..3 {
+            states.iter_mut().for_each(keccak_p::<u64, ROUNDS>);
+            // SAFETY: the callers check the target features
+            unsafe { permute(&mut lanes) };
+            for (k, state) in states.iter().enumerate() {
+                for (i, word) in state.iter().enumerate() {
+                    assert_eq!(lanes[i][k], *word);
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn lanes_match_the_portable_code() {
+        if crate::x86_avx2::get() {
+            check_lanes::<24>(p1600_avx2_lanes::<24>);
+            check_lanes::<12>(p1600_avx2_lanes::<12>);
+            check_lanes::<0>(p1600_avx2_lanes::<0>);
+        }
+        if crate::x86_avx512::get() {
+            check_lanes::<24>(p1600_avx512_lanes::<24>);
+            check_lanes::<12>(p1600_avx512_lanes::<12>);
+            check_lanes::<0>(p1600_avx512_lanes::<0>);
         }
     }
 
